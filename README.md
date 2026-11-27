@@ -1,49 +1,26 @@
 # panzir
 
-Linux-приложение «сейф»: именованные LUKS2-хранилища (файл-контейнер или USB)
-через udisks2 по D-Bus, без собственного привилегированного кода. Правила
-проекта и инварианты — в `CLAUDE.md`.
+[Русская версия](README.ru.md)
 
-## Главное окно
+A Linux encrypted-vault desktop application: manage named LUKS2 vaults (loopback file containers) through `udisks2` over D-Bus without custom privileged daemon code.
 
-![Список хранилищ: состояние, основные действия и подробности](docs/assets/ui-redesign.png)
+## Main Window
 
-На карточке сразу видны состояние и «Открыть»/«Закрыть». «Подробнее» раскрывает
-путь контейнера, SSH-подключения, переименование и удаление записи.
-Форма создания имеет постоянные подписи и доступные при прокрутке кнопки.
-Корень нового файлового хранилища принадлежит создавшему его пользователю
-и имеет права 0700: файлы можно записывать сразу после создания.
-Ошибки остаются у соответствующего хранилища до скрытия или новой попытки.
-На снимке показаны тестовые записи. Работа с носителями пока не поддерживается.
+![Vault list: status, primary actions, and details](docs/assets/ui-redesign.png)
 
-File vaults close automatically 180 minutes after opening by default.
-Each entry stores its own timeout in `~/.config/panzir/vaults.toml` as
-`auto_close_sec` (10800 seconds = 180 minutes). An existing saved value takes
-precedence over the default; a changed timeout applies on the next opening.
+Each card displays the current lock state along with **Open** / **Close** actions. Expanding **Details** exposes the container path, linked SSH hosts, vault renaming, and entry removal. The creation form keeps persistent field labels and scroll-accessible action buttons. Newly created file vaults are owned by the creating user with mode `0700`, so files can be written immediately after creation. Errors stay attached to the affected vault until dismissed or retried. Sample entries are shown in the screenshot; removable USB media is not yet supported.
 
-## SSH-связка
+File vaults close automatically `180` minutes after opening by default. Each entry stores its own timeout in `~/.config/panzir/vaults.toml` as `auto_close_sec` (`10800` seconds = `180` minutes). An existing saved value takes precedence over the default; changing the timeout applies on the next opening.
 
-Хранилище можно связать с SSH: на карточке хранилища добавляются хосты
-(имя, адрес, логин, необязательный порт, относительный путь ключа внутри
-хранилища, например `ssh/id_ed25519`),
-и по явному подтверждению — с показом точной строки — в начало вашего
-`~/.ssh/config` вставляется `Include` на сгенерированный сниппет
-`~/.config/panzir/ssh-<метка>.conf`. Контракт:
+## SSH Key Binding
 
-- **Открытое хранилище** — `ssh <имя>` работает: ключ ищется через симлинк
-  `~/panzir-<метка>`, с `IdentitiesOnly yes`, `IdentityAgent none` и
-  `PreferredAuthentications publickey`. Ключ читается из контейнера;
-  агент и вход по паролю для этих хостов отключены.
-- **Закрытое хранилище** — соединение падает по аутентификации: путь ключа
-  указывает в мёртвый симлинк, даже если у вас есть другой ключ к тому же
-  хосту. Строка `Include` и сниппет при закрытии остаются — это штатно.
+A vault can be bound to SSH hosts directly from its card (host alias, hostname, user, optional port, and relative private-key path inside the vault, e.g. `ssh/id_ed25519`). After explicit user confirmation showing the exact line, `panzir` prepends an `Include` directive at the top of `~/.ssh/config` pointing to the generated snippet `~/.config/panzir/ssh-<label>.conf`.
 
-Сверка через `ssh -G` подтверждает единственный ожидаемый путь ключа и эту
-политику. Дополнительный `IdentityFile` в другом блоке считается конфликтом:
-OpenSSH складывает явно указанные ключи, даже если наш `Include` стоит первым.
-Закрытие хранилища ограничивает новую аутентификацию; уже установленные
-SSH-сессии и соединения `ControlMaster` оно не разрывает.
+Security contract:
 
-Ваш `~/.ssh/config` не редактируется молча: вставка и починка («поднять
-строку первой», если вы сдвинули её руками) — только по подтверждению,
-остальное содержимое и права файла сохраняются.
+- **Vault open** — `ssh <alias>` succeeds: the key resolves through the active symlink `~/panzir-<label>`, with `IdentitiesOnly yes`, `IdentityAgent none`, and `PreferredAuthentications publickey`. Keys are read directly from the mounted LUKS2 container; SSH agent fallback and password login are disabled for bound hosts.
+- **Vault closed** — new connections fail authentication cleanly: the key path points to an unmounted target even if another key for the same host exists elsewhere. Keeping the `Include` line and snippet on close is intentional.
+
+Verification via `ssh -G` enforces a single expected key path and policy. Any extra `IdentityFile` matching the host in another `~/.ssh/config` block is surfaced as a conflict because OpenSSH merges multiple `IdentityFile` directives even when `Include` comes first. Closing a vault blocks new authentications; already-established SSH sessions and `ControlMaster` sockets are not forcefully terminated.
+
+`~/.ssh/config` is never modified silently: both initial insertion and repair ("move `Include` back to the top" if reordered manually) require explicit confirmation while preserving existing file contents and permissions.
